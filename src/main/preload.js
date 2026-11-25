@@ -28,6 +28,16 @@ contextBridge.exposeInMainWorld('notesAPI', {
   },
   // 测试用：通过环境变量自动开启同步（QINGJI_SYNC=JSON）
   autoSync: (() => { try { return JSON.parse(process.env.QINGJI_SYNC || 'null'); } catch (_) { return null; } })(),
+  // 扫码分享：把一条笔记变成局域网里的网页地址，手机扫码就能看能改
+  share: {
+    start: (note) => ipcRenderer.invoke('share:start', note),
+    stop: (noteId) => ipcRenderer.invoke('share:stop', noteId),
+    stopAll: () => ipcRenderer.invoke('share:stop-all'),
+    status: () => ipcRenderer.invoke('share:status'),
+    update: (note) => ipcRenderer.send('share:update', note),
+    onIncoming: (cb) => ipcRenderer.on('share:incoming', (_e, p) => cb(p)),
+    onStatus: (cb) => ipcRenderer.on('share:status', (_e, s) => cb(s))
+  },
   // 局域网同步
   sync: {
     start: (cfg) => ipcRenderer.invoke('sync:start', cfg),

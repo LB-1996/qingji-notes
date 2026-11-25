@@ -7,6 +7,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { readData, writeData, writeDataSync } = require('./store');
 const sync = require('./sync');
+const share = require('./share');
 
 const isDev = process.argv.includes('--dev');
 let mainWindow = null;
@@ -91,6 +92,9 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // 窗口没了，渲染层也就没了，分享出去的页面再也拿不到新内容 —— 直接收摊，
+    // 免得留一个谁都管不着的网页地址挂在局域网里
+    try { share.stopAll(); } catch (_) {}
   });
 }
 
@@ -156,6 +160,16 @@ ipcMain.handle('sync:status', () => sync.getStatus());
 ipcMain.on('sync:send', (_e, data) => sync.broadcast(data));
 ipcMain.on('sync:send-to', (_e, payload) => sync.sendTo(payload.peerId, payload.data));
 
+// ===== 扫码分享：把一条笔记变成局域网里的网页地址 =====
+share.on('incoming', (p) => sendToRenderer('share:incoming', p));   // 手机改完传回来的内容
+share.on('status', (s) => sendToRenderer('share:status', s));
+
+ipcMain.handle('share:start', (_e, note) => { share.configure({ deviceId }); return share.start(note); });
+ipcMain.handle('share:stop', (_e, noteId) => share.stop(noteId));
+ipcMain.handle('share:stop-all', () => share.stopAll());
+ipcMain.handle('share:status', () => share.status());
+ipcMain.on('share:update', (_e, note) => share.update(note));
+
 // ===== 兜底：别让一次网络抖动弹出"主进程发生 JavaScript 错误"并让应用不可用 =====
 // 局域网同步天生要碰网络：切 Wi-Fi、睡眠唤醒、多网卡、VPN 上下线都可能让底层 socket 抛错。
 // 对一个记笔记的应用来说，"继续跑着、把错误记到日志"远比弹个致命弹窗要好 —— 弹窗一出，
@@ -187,7 +201,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => { try { sync.stop(); } catch (_) {} });
+app.on('before-quit', () => { try { sync.stop(); } catch (_) {} try { share.stopAll(); } catch (_) {} });
 
 // ===== 菜单（带常用快捷键）=====
 function buildMenu() {

@@ -915,3 +915,72 @@ body {
 .sync-btn-force:hover { background: var(--hover); color: var(--text); }
 
 .sync-note { font-size: 12px; color: var(--text-tertiary); line-height: 1.65; margin: 0; }
+
+/* ============================================================
+   扫码分享
+   ============================================================ */
+/* 正在分享时按钮常亮，一眼看得到"这条还在局域网上挂着" */
+.tb-share.sharing { color: var(--accent-strong); }
+.tb-share.sharing:hover { color: var(--accent-strong); }
+
+.share-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qr-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 282px;
+  /* 二维码永远画在白底上：深色模式下直接反色会让很多相机扫不出来 */
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.qr-box canvas { display: block; image-rendering: pixelated; }
+.qr-msg { font-size: 13px; color: #86868b; text-align: center; line-height: 1.7; padding: 0 16px; }
+
+.share-addr { display: flex; gap: 8px; margin-bottom: 12px; }
+/* display:flex / block 会盖过浏览器对 [hidden] 的默认 display:none，必须显式补一条，
+   否则"未分享"状态下空地址框和网卡选择器还会杵在那儿（同 .modal-overlay[hidden]）*/
+.share-addr[hidden] { display: none; }
+.share-addr .sync-input {
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-secondary);
+}
+.share-copy {
+  flex: none;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  border-radius: 9px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.share-copy:hover { background: var(--hover); }
+.share-copy.done { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+:root[data-theme="dark"] .share-copy.done { color: #1c1c1e; }
+
+.share-iface-wrap { display: block; margin-bottom: 12px; }
+.share-iface-wrap[hidden] { display: none; }
+.share-iface-wrap .sync-tip { display: block; margin-bottom: 5px; }
+.share-iface-wrap select { font-size: 13px; }
+
+/* 有人正在手机上看着这条 */
+.sync-status.viewing {
+  color: var(--text);
+  background: rgba(52, 199, 89, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(52, 199, 89, 0.3);
+}

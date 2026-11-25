@@ -94,6 +94,9 @@
         </div>
         <div class="tb-sep"></div>
         <div class="tb-group tb-actions">
+          <button class="tb-btn tb-share" data-cmd="share" id="shareBtn" title="扫码分享：让同一 WiFi 下的手机打开这条备忘录，能看也能改">
+            <svg viewBox="0 0 24 24" width="18" height="18"><rect x="3.3" y="3.3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.7" y="3.3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3.3" y="13.7" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 6h1.6v1.6H6zM16.4 6H18v1.6h-1.6zM6 16.4h1.6V18H6z" fill="currentColor"/><path d="M13.7 13.7h3.1v3.1M20.7 13.7v3.1M13.7 20.7h3.1M20.7 20.7h-1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
           <button class="tb-btn" data-cmd="pin" id="pinBtn" title="置顶">
             <svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 3h6l-1 5 3 3v2h-5v6l-1 1-1-1v-6H4v-2l3-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
           </button>
@@ -167,6 +170,45 @@
     </div>
   </div>
 
+  <!-- 扫码分享 -->
+  <div class="modal-overlay" id="shareModal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <span>扫码分享</span>
+        <button class="icon-btn" id="shareClose" title="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="share-title" id="shareTitle">—</div>
+
+        <div class="qr-box" id="qrBox">
+          <canvas id="qrCanvas" width="0" height="0"></canvas>
+          <div class="qr-msg" id="qrMsg" hidden></div>
+        </div>
+
+        <div class="share-addr" id="shareAddr">
+          <input type="text" id="shareUrl" class="sync-input" readonly spellcheck="false" />
+          <button class="share-copy" id="shareCopy">复制</button>
+        </div>
+
+        <label class="share-iface-wrap" id="shareIfaceWrap" hidden>
+          <span class="sync-tip">这台电脑有多个网络，手机连哪个就选哪个：</span>
+          <select id="shareIface" class="sync-input"></select>
+        </label>
+
+        <div class="sync-status" id="shareStatus">未开始</div>
+
+        <div class="sync-actions">
+          <button class="sync-btn-primary stop" id="shareStop">停止分享这条</button>
+        </div>
+        <button class="sync-btn-force" id="shareStopAll" hidden>停止所有分享</button>
+
+        <p class="sync-note">📱 用手机相机扫上面的二维码，或在手机浏览器里输入这个地址，就能打开这条备忘录 —— 能看，也能改，改完电脑这边会自动更新。手机上不用装任何东西。<br>🔒 地址里那串随机码就是钥匙，没有它打不开。点「停止分享」后旧地址立刻失效。<br>⚠️ 同一个 WiFi 下的人拿到完整地址就能看到这条内容，<b>公司或公共 WiFi 下请用完就停</b>。<br>💻 电脑要开着、没休眠、「轻记」没退出，手机那边才打得开。<br>🔁 手机上的改动会继续同步到你其它台电脑（需要开着局域网同步）。<br>⚠️ 首次使用时 Windows 可能弹防火墙提示，请点「允许访问」。</p>
+      </div>
+    </div>
+  </div>
+
   <!-- 图片放大预览（灯箱）-->
   <div class="lightbox" id="lightbox" tabindex="-1" hidden>
     <button class="lightbox-close" id="lightboxClose" title="关闭 (Esc)">✕</button>
@@ -176,8 +218,10 @@
   </div>
 
   <script src="storage.js"></script>
+  <script src="qrcode.js"></script>
   <script src="editor.js"></script>
   <script src="sync.js"></script>
+  <script src="share.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -72,6 +72,8 @@
   const syncBtn = $('syncBtn');
   const syncDot = $('syncDot');
   const syncModal = $('syncModal');
+  const shareModal = $('shareModal');
+  const shareBtn = $('shareBtn');
   const editorScrollEl = $('editorScroll');
 
   // ---------- 工具函数 ----------
@@ -184,6 +186,7 @@
     pendingSync.clear();
     toSend.forEach((id) => { const n = findNoteRaw(id); if (n) Sync.broadcastNote(n); });
     const t0 = performance.now();
+    Share.refresh();        // 正在扫码分享的那几条：把最新内容推给手机
     const res = await Storage.save(data);
     lastSaveMs = performance.now() - t0;
     if (res && res.ok === false) showToast('保存失败，请检查磁盘空间');
@@ -398,6 +401,205 @@
     syncModal.hidden = false;
   }
   function closeSyncModal() { syncModal.hidden = true; }
+
+  // ---------- 扫码分享 ----------
+  let shareUrls = [];      // 当前这条笔记的所有可用地址（多网卡时不止一个）
+  let sharePick = 0;       // 选中的是哪一个
+
+  // 从 HTML 里扒出第一行纯文本当标题。
+  // 这里【不】用 DOM 解析：分享刷新是每次落盘都要跑一遍的，把几 MB 的 content
+  // 丢进 innerHTML 会连带重新解码内嵌图片，正是大笔记卡顿的来源。只扫开头一小段就够。
+  function cheapTitle(html) {
+    const raw = String(html || '');
+    // 一边走一边跳过 <img …>，最多攒 4000 个字符。
+    // 两头都不能省：图片是几 MB 的 base64，整串跑正则在大笔记上太贵；
+    // 而先截断再剥标签，会把 <img src="data:…"> 从中间截断 —— 标签少了收尾的 '>'，
+    // 后面的 base64 就会被当成正文，整串乱码冒到标题上。
+    let buf = '', i = 0;
+    while (i < raw.length && buf.length < 4000) {
+      const at = raw.indexOf('<img', i);
+      const room = 4000 - buf.length;
+      if (at === -1) { buf += raw.slice(i, i + room); break; }
+      buf += raw.slice(i, Math.min(at, i + room));
+      const end = raw.indexOf('>', at);
+      if (end === -1) break;
+      i = end + 1;
+    }
+    const head = buf
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(div|p|h[1-6]|li|ul|ol|blockquote|pre)>/gi, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    const line = head.split('\n').map((x) => x.trim()).find((x) => x);
+    if (line) return line.slice(0, 80);
+    return /<img\b/i.test(raw) ? '图片' : '';
+  }
+
+  // 交给主进程的那份笔记快照。回收站里的和已删的一律返回 null —— 分享会跟着自动停掉
+  function sharePayload(id) {
+    flushEditor();
+    const n = findNoteRaw(id);
+    if (!n || n.deleted || n.trashed) return null;
+    return {
+      id: n.id,
+      title: cheapTitle(n.content) || '未命名',
+      content: n.content || '',
+      syncTs: ver(n),
+      updatedAt: n.updatedAt || 0,
+      trashed: false
+    };
+  }
+
+  // 手机上改完传回来的内容：走和局域网同步完全一样的合并逻辑
+  function onWebEdit(p) {
+    if (!p || !p.noteId) return;
+    flushEditor();
+    const local = findNoteRaw(p.noteId);
+    if (!local || local.deleted || local.trashed) return;
+    if ((local.content || '') === (p.content || '')) return;
+    const incoming = Object.assign({}, local, {
+      content: p.content,
+      updatedAt: now(),
+      syncTs: now(),
+      syncBase: ver(local),
+      // 手机算这台电脑的延伸，syncSrc 仍记本机：否则"我在电脑上改 + 我在手机上改"
+      // 会被判成两台设备并发，凭空生出一堆冲突副本，而用户心里这就是同一个人在改同一条
+      syncSrc: myId()
+    });
+    applyIncoming({ notes: [incoming], from: '手机' });
+    pendingSync.add(p.noteId);   // 再转发给其它电脑
+    scheduleSave();
+  }
+
+  function updateShareBtn() {
+    if (shareBtn) shareBtn.classList.toggle('sharing', Share.available() && Share.isShared(view.noteId));
+  }
+  function onShareStatus() {
+    updateShareBtn();
+    if (!shareModal.hidden) renderShare();
+  }
+
+  function openShareModal() {
+    const note = findNote(view.noteId);
+    if (!note) { showToast('请先选择一条备忘录'); return; }
+    if (note.trashed) { showToast('回收站里的备忘录不能分享'); return; }
+    if (!Share.available()) { showToast('扫码分享只在桌面应用里可用'); return; }
+    shareModal.hidden = false;
+    $('shareTitle').textContent = cheapTitle(note.content) || '未命名';
+    if (Share.isShared(note.id)) { renderShare(); return; }
+    // 点了「分享」就是想分享，不再多问一步
+    qrMessage('正在启动分享服务…');
+    $('shareStatus').textContent = '正在启动…';
+    const id = note.id;
+    Share.start(id).then((res) => {
+      if (shareModal.hidden || view.noteId !== id) return;
+      if (!res || !res.ok) { qrMessage('启动失败：' + ((res && res.error) || '未知原因')); return; }
+      sharePick = 0;
+      renderShare();
+    });
+  }
+  function closeShareModal() { shareModal.hidden = true; }
+
+  function qrMessage(text) {
+    const c = $('qrCanvas'), m = $('qrMsg');
+    c.width = 0; c.height = 0;
+    c.style.width = '0'; c.style.height = '0';
+    m.hidden = false;
+    m.innerHTML = text;
+  }
+
+  function renderShare() {
+    const id = view.noteId;
+    const info = Share.available() ? Share.infoOf(id) : null;
+    const urlInput = $('shareUrl');
+    const addrRow = $('shareAddr');
+    const ifaceWrap = $('shareIfaceWrap');
+    const mainBtn = $('shareStop');
+    const stopAllBtn = $('shareStopAll');
+    const box = $('shareStatus');
+
+    // 没在分享时，主按钮要能把它重新开起来 —— 否则用户点完「停止分享」就只能关窗再来一次
+    mainBtn.textContent = info ? '停止分享这条' : '开始分享这条';
+    mainBtn.classList.toggle('stop', !!info);
+
+    const others = Share.count() - (info ? 1 : 0);
+    stopAllBtn.hidden = others <= 0;
+    stopAllBtn.textContent = '停止所有分享（共 ' + Share.count() + ' 条）';
+
+    if (!info) {
+      shareUrls = [];
+      urlInput.value = '';
+      addrRow.hidden = true;
+      ifaceWrap.hidden = true;
+      box.className = 'sync-status';
+      box.textContent = '未分享';
+      qrMessage('这条备忘录还没有在分享。<br>点下面的按钮生成二维码。');
+      updateShareBtn();
+      return;
+    }
+    addrRow.hidden = false;
+
+    shareUrls = info.urls || [];
+    if (!shareUrls.length) {
+      urlInput.value = '';
+      addrRow.hidden = true;
+      ifaceWrap.hidden = true;
+      box.className = 'sync-status warn';
+      box.textContent = '这台电脑好像没连上局域网 —— 连一下 WiFi 或插上网线，再打开这个窗口。';
+      qrMessage('没有可用的局域网地址。<br>手机和电脑要在<b>同一个 WiFi</b> 下才能用。');
+      updateShareBtn();
+      return;
+    }
+
+    if (sharePick >= shareUrls.length) sharePick = 0;
+    const picked = shareUrls[sharePick];
+    urlInput.value = picked.url;
+
+    // 多块网卡（WiFi + 网线 + VPN）时让用户自己挑，自动猜不一定对
+    ifaceWrap.hidden = shareUrls.length < 2;
+    if (shareUrls.length >= 2) {
+      const sel = $('shareIface');
+      sel.innerHTML = '';
+      shareUrls.forEach((u, i) => {
+        const o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = u.address + '  （' + u.name + '）';
+        sel.appendChild(o);
+      });
+      sel.value = String(sharePick);
+    }
+
+    $('qrMsg').hidden = true;
+    // 静区留足 4 格（标准要求），每格取整像素 —— 这两点都省不得，否则相机容易扫不出来
+    const qr = QRCode.draw($('qrCanvas'), picked.url, { size: 280 });
+    if (!qr) qrMessage('地址太长，画不成二维码。<br>直接把下面的地址输到手机浏览器里。');
+
+    const viewers = info.viewers || 0;
+    box.className = 'sync-status' + (viewers ? ' viewing' : ' on');
+    box.textContent = viewers
+      ? '正在分享 · ' + viewers + ' 台手机开着这一页'
+      : '正在分享 · 等着手机扫码（电脑端口 ' + info.port + '）';
+    updateShareBtn();
+  }
+
+  function toggleShareCurrent() {
+    const id = view.noteId;
+    if (!id) return;
+    if (!Share.isShared(id)) {
+      qrMessage('正在启动分享服务…');
+      Share.start(id).then((res) => {
+        if (!res || !res.ok) { qrMessage('启动失败：' + ((res && res.error) || '未知原因')); return; }
+        sharePick = 0;
+        renderShare();
+      });
+      return;
+    }
+    Share.stop(id).then(() => {
+      showToast('已停止分享，旧地址立刻失效');
+      if (!shareModal.hidden) renderShare();
+    });
+  }
 
   // ---------- 图片放大预览（灯箱）：滚轮缩放 + 拖动平移 ----------
   const LB_MIN = 0.2, LB_MAX = 8;
@@ -744,6 +946,7 @@
       else b.disabled = isTrash;
     });
     pinBtn.classList.toggle('active', !!note.pinned);
+    updateShareBtn();
     updateToolbarState();
   }
 
@@ -1447,6 +1650,30 @@
     $('syncPull').addEventListener('click', doPullNow);
     syncModal.addEventListener('click', (e) => { if (e.target === syncModal) closeSyncModal(); });
 
+    // 扫码分享
+    $('shareClose').addEventListener('click', closeShareModal);
+    shareModal.addEventListener('click', (e) => { if (e.target === shareModal) closeShareModal(); });
+    $('shareStop').addEventListener('click', toggleShareCurrent);
+    $('shareStopAll').addEventListener('click', () => {
+      Share.stopAll().then(() => { showToast('已停止所有分享'); if (!shareModal.hidden) renderShare(); });
+    });
+    $('shareIface').addEventListener('change', (e) => { sharePick = parseInt(e.target.value, 10) || 0; renderShare(); });
+    $('shareCopy').addEventListener('click', () => {
+      const input = $('shareUrl');
+      if (!input.value) return;
+      const done = () => {
+        const b = $('shareCopy');
+        b.classList.add('done'); b.textContent = '已复制';
+        clearTimeout(b._t);
+        b._t = setTimeout(() => { b.classList.remove('done'); b.textContent = '复制'; }, 1400);
+      };
+      // 剪贴板 API 偶尔会被拒（没焦点等），退回老办法，别让"复制"点了没反应
+      const fallback = () => { input.select(); try { document.execCommand('copy'); } catch (_) {} done(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(input.value).then(done, fallback);
+      } else fallback();
+    });
+
     // 拖动分隔线调整列表宽度（编辑区自动填充剩余空间）
     const LIST_MIN = 240, LIST_MAX = 640;
     let resizing = false;
@@ -1675,7 +1902,7 @@
         if (e.key === '-' || e.key === '_') { e.preventDefault(); lbZoomAt(cx, cy, 1 / 1.25); return; }
         if (e.key === '0') { e.preventDefault(); lbReset(); return; }
       }
-      if (e.key === 'Escape') { hideContextMenu(); hidePopover(); if (!syncModal.hidden) closeSyncModal(); if (lb && !lb.hidden) closeLightbox(); }
+      if (e.key === 'Escape') { hideContextMenu(); hidePopover(); if (!syncModal.hidden) closeSyncModal(); if (!shareModal.hidden) closeShareModal(); if (lb && !lb.hidden) closeLightbox(); }
       // Ctrl/Cmd + \ 收起/展开边栏（Electron 与浏览器都可用，无菜单冲突）
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggleSidebar(); }
     });
@@ -1718,6 +1945,7 @@
       case 'image': Editor.saveSelection(); imageInput.click(); break;
       case 'pin': if (view.noteId) togglePin(view.noteId); return;
       case 'delete': handleDeleteCurrent(); return;
+      case 'share': openShareModal(); return;
       case 'sync-now': doForceSync(false); return;
       case 'pull-now': doPullNow(); return;
     }
@@ -1823,6 +2051,10 @@
     // 局域网同步：接入（若上次开着会自动开始）
     Sync.init({ getData: () => { flushEditor(); return data; }, applyIncoming: applyIncoming, onStatusChange: onSyncStatus, onPullDone: onPullDone });
     renderSyncStatus(Sync.getStatus());
+
+    // 扫码分享：接入（应用启动时不会有任何分享，必须由用户点开才开服务）
+    Share.init({ getNote: sharePayload, applyIncoming: onWebEdit, onStatusChange: onShareStatus });
+    updateShareBtn();
   }
 
   init();

@@ -1,0 +1,434 @@
+<!doctype html>
+<!-- 轻记 — 扫码分享的手机端页面。
+     由 share.js 填好 {{NOTE_ID}} / {{TOKEN}} / {{TITLE}} / {{NONCE}} 后直接吐给浏览器。
+     样式和脚本都内联（配合 CSP nonce），整页一个请求，手机上开得最快。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>{{TITLE}} · 轻记</title>
+<style nonce="{{NONCE}}">
+:root{
+  --bg:#fff; --text:#1d1d1f; --sub:#86868b; --faint:#aeaeb2;
+  --line:rgba(0,0,0,.09); --accent:#f2b705; --check:#c4c4c8; --bar:rgba(250,250,250,.94);
+  --ok:#34c759; --warn:#ff9f0a; --bad:#ff453a;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#1c1c1e; --text:#f2f2f7; --sub:#8e8e93; --faint:#6a6a6e;
+    --line:rgba(255,255,255,.1); --accent:#ffcf1a; --check:#5a5a5e; --bar:rgba(28,28,30,.94);
+    --ok:#30d158; --warn:#ffb340; --bad:#ff6961; }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--text);
+  font:16px/1.7 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",Helvetica,Arial,sans-serif;
+  display:flex; flex-direction:column;
+  overscroll-behavior-y:none;
+}
+
+/* ---- 顶栏 ---- */
+.top{
+  position:sticky; top:0; z-index:5;
+  display:flex; align-items:center; gap:10px;
+  padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;
+  background:var(--bar); backdrop-filter:saturate(180%) blur(14px);
+  border-bottom:1px solid var(--line);
+}
+.brand{font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.5px;flex:none}
+.ttl{flex:1;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.pill{
+  flex:none; display:inline-flex; align-items:center; gap:5px;
+  font-size:11.5px; color:var(--sub);
+  background:rgba(127,127,127,.14); border-radius:999px; padding:3px 9px;
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--sub);flex:none;transition:background .2s}
+.pill.live .dot{background:var(--ok)}
+.pill.busy .dot{background:var(--warn)}
+.pill.down .dot{background:var(--bad)}
+
+/* ---- 编辑区（样式刻意对齐桌面端，手机上调大了字号和行距）---- */
+.wrap{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#ed{
+  padding:18px 16px 40px; outline:none; min-height:60vh;
+  font-size:17px; line-height:1.7; word-wrap:break-word;
+  -webkit-user-select:text; user-select:text;
+}
+#ed:empty::before{content:"（这条备忘录是空的，点这里开始写）";color:var(--faint)}
+#ed h1{font-size:1.5em;font-weight:700;margin:.2em 0 .3em;line-height:1.3}
+#ed h2{font-size:1.2em;font-weight:700;margin:.6em 0 .25em}
+#ed h3{font-size:1.02em;font-weight:700;margin:.6em 0 .2em}
+#ed>:first-child:not(ul):not(ol){font-size:1.3em;font-weight:700;line-height:1.35;margin:.05em 0 .4em}
+#ed p,#ed div{margin:.15em 0}
+#ed ul,#ed ol{margin:.3em 0;padding-left:1.5em}
+#ed li{margin:.2em 0}
+#ed a{color:#2b8fff}
+#ed b,#ed strong{font-weight:700}
+#ed img{max-width:100%;height:auto;border-radius:10px;margin:10px 0;display:block;background:rgba(127,127,127,.1)}
+/* 可勾选清单：圆圈区域做得比桌面端大一圈，手指点得准 */
+#ed ul.checklist{list-style:none;padding-left:0;margin:.3em 0}
+#ed ul.checklist>li{position:relative;padding-left:34px;margin:9px 0;list-style:none;min-height:24px}
+#ed ul.checklist>li::before{
+  content:"";position:absolute;left:0;top:3px;width:22px;height:22px;border-radius:50%;
+  border:1.8px solid var(--check);box-sizing:border-box;
+}
+#ed ul.checklist>li.checked::before{background:var(--accent);border-color:var(--accent)}
+#ed ul.checklist>li.checked::after{
+  content:"";position:absolute;left:7.5px;top:7px;width:6px;height:10px;
+  border:solid #fff;border-width:0 2.2px 2.2px 0;transform:rotate(43deg);
+}
+@media (prefers-color-scheme:dark){ #ed ul.checklist>li.checked::after{border-color:#1c1c1e} }
+#ed ul.checklist>li.checked{color:var(--faint)}
+
+/* ---- 底栏 ---- */
+.bottom{
+  position:sticky; bottom:0; z-index:5;
+  display:flex; align-items:center; gap:10px;
+  padding:9px 14px calc(env(safe-area-inset-bottom) + 9px);
+  background:var(--bar); backdrop-filter:saturate(180%) blur(14px);
+  border-top:1px solid var(--line);
+}
+.btn{
+  border:1px solid var(--line); background:transparent; color:var(--text);
+  border-radius:9px; padding:8px 13px; font:inherit; font-size:14px; cursor:pointer;
+}
+.btn:active{background:rgba(127,127,127,.16)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1c1c1e;font-weight:600}
+.spacer{flex:1}
+.hint{font-size:12px;color:var(--faint)}
+
+/* ---- 图片全屏查看 ---- */
+.lb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center}
+.lb.on{display:flex}
+.lb img{max-width:100%;max-height:100%;object-fit:contain}
+.lb .x{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:16px;width:38px;height:38px;border-radius:50%;
+  border:none;background:rgba(255,255,255,.16);color:#fff;font-size:18px}
+
+/* ---- 整页提示（失效 / 回收站）---- */
+.veil{position:fixed;inset:0;z-index:60;background:var(--bg);display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:40px 28px;text-align:center}
+.veil.on{display:flex}
+.veil h2{font-size:18px;margin:0}
+.veil p{font-size:14px;color:var(--sub);margin:0;line-height:1.7}
+.ro{background:rgba(255,159,10,.14);color:var(--warn);font-size:12.5px;padding:8px 16px;text-align:center}
+</style>
+</head>
+<body>
+  <div class="top">
+    <span class="brand">轻记</span>
+    <span class="ttl" id="ttl">{{TITLE}}</span>
+    <span class="pill" id="pill"><span class="dot"></span><span id="pillText">连接中…</span></span>
+  </div>
+
+  <div class="ro" id="roBar" hidden>这条备忘录在电脑上已被删到回收站，现在只能看，不能改。</div>
+
+  <div class="wrap">
+    <div id="ed" contenteditable="true" autocorrect="on" spellcheck="false"></div>
+  </div>
+
+  <div class="bottom">
+    <button class="btn" id="imgBtn">＋ 图片</button>
+    <span class="spacer"></span>
+    <span class="hint" id="hint">改动会自动保存到电脑</span>
+    <button class="btn primary" id="doneBtn" hidden>完成</button>
+  </div>
+
+  <input type="file" id="file" accept="image/*" multiple hidden>
+
+  <div class="lb" id="lb"><button class="x" id="lbx">✕</button><img id="lbimg" alt=""></div>
+
+  <div class="veil" id="veil">
+    <h2 id="veilTitle">链接已失效</h2>
+    <p id="veilText">电脑上已经停止分享这条备忘录。<br>请重新扫一次二维码。</p>
+  </div>
+
+<script nonce="{{NONCE}}">
+(function(){
+  'use strict';
+  var NOTE_ID = '{{NOTE_ID}}', TOKEN = '{{TOKEN}}';
+  var API = '/api/note?id=' + encodeURIComponent(NOTE_ID) + '&k=' + encodeURIComponent(TOKEN);
+
+  var ed = document.getElementById('ed');
+  var pill = document.getElementById('pill'), pillText = document.getElementById('pillText');
+  var hint = document.getElementById('hint'), roBar = document.getElementById('roBar');
+  var veil = document.getElementById('veil');
+
+  var saved = null;          // 最后一次确认存进电脑的内容
+  var saveTimer = null, saving = false, again = false;
+  var lastTypeAt = 0;        // 最后一次敲字的时间：用来判断"正在输入"
+  var pendingRemote = null;  // 打字期间收到的电脑端版本，停手后再决定要不要用
+  var readOnly = false, dead = false;
+  var ws = null, wsTimer = null, wsTries = 0, pollTimer = null;
+
+  function setPill(cls, text){
+    pill.className = 'pill' + (cls ? ' ' + cls : '');
+    pillText.textContent = text;
+  }
+  function kill(title, text){
+    dead = true;
+    ed.contentEditable = 'false';
+    document.getElementById('veilTitle').textContent = title;
+    document.getElementById('veilText').innerHTML = text;
+    veil.classList.add('on');
+    if (ws) { try { ws.close(); } catch(e){} }
+    clearInterval(pollTimer);
+  }
+  function setReadOnly(on){
+    readOnly = !!on;
+    ed.contentEditable = on ? 'false' : 'true';
+    roBar.hidden = !on;
+    hint.textContent = on ? '只读' : '改动会自动保存到电脑';
+  }
+
+  // ---------- 载入 ----------
+  function load(){
+    return fetch(API, { cache: 'no-store' }).then(function(r){
+      if (r.status === 404) { kill('链接已失效', '电脑上已经停止分享这条备忘录。<br>请重新扫一次二维码。'); return null; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function(d){
+      if (!d) return;
+      applyRemote(d.content, true);
+      document.getElementById('ttl').textContent = d.title || '未命名';
+      setReadOnly(d.trashed);
+    });
+  }
+
+  // 把一段 HTML 过一遍浏览器的解析器，得到和 ed.innerHTML 同一套写法。
+  // 不做这一步，Safari 和 Chromium 序列化上的细微差别（<br/> vs <br> 之类）
+  // 会让"内容其实没变"被判成变了，于是每收到一次推送光标就被重置一次。
+  function norm(html){
+    var d = document.createElement('div');
+    d.innerHTML = html == null ? '' : html;
+    return d.innerHTML;
+  }
+
+  // 用电脑端的版本覆盖当前内容。
+  // 光标位置救不回来（手机上重设 innerHTML 必然丢），所以只在用户没在打字时才做。
+  function applyRemote(html, force){
+    var next = norm(html);
+    if (!force && next === ed.innerHTML) return;
+    ed.innerHTML = next;
+    saved = ed.innerHTML;
+    if (!force) flash('已从电脑更新');
+  }
+  function flash(msg){
+    hint.textContent = msg;
+    clearTimeout(flash._t);
+    flash._t = setTimeout(function(){ hint.textContent = readOnly ? '只读' : '改动会自动保存到电脑'; }, 2000);
+  }
+
+  // ---------- 保存 ----------
+  function scheduleSave(){
+    if (readOnly || dead) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 600);   // 停手 0.6 秒就发，和桌面端的节奏差不多
+  }
+  function save(){
+    if (readOnly || dead) return;
+    if (saving) { again = true; return; }           // 上一发还没回来，等它回来再补一发
+    var content = ed.innerHTML;
+    if (content === saved) return;
+    saving = true;
+    setPill(ws && ws.readyState === 1 ? 'live busy' : 'busy', '保存中…');
+    // 先告诉电脑"这份是我发的"，它就不会再把同样的内容推回来把我的光标顶掉
+    if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ type:'mine', content: content })); } catch(e){} }
+    fetch(API, {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: content })
+    }).then(function(r){
+      if (r.status === 404) { kill('链接已失效', '电脑上已经停止分享这条备忘录。<br>请重新扫一次二维码。'); return null; }
+      if (r.status === 409) { setReadOnly(true); return null; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function(d){
+      saving = false;
+      if (!d) return;
+      saved = content;
+      wsState();
+      flash('已保存');
+      if (again) { again = false; scheduleSave(); }
+    }).catch(function(){
+      saving = false;
+      setPill('down', '没存上');
+      hint.textContent = '电脑连不上了，改动还在这页上，恢复后会自动重试';
+      setTimeout(function(){ if (!dead) save(); }, 3000);   // 网络回来就补上
+    });
+  }
+
+  // ---------- 实时通道 ----------
+  function wsState(){
+    if (dead) return;
+    if (ws && ws.readyState === 1) setPill('live', '已连接电脑');
+    else setPill('down', '连接断开');
+  }
+  function connect(){
+    if (dead) return;
+    try {
+      var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      ws = new WebSocket(proto + location.host + '/ws?id=' + encodeURIComponent(NOTE_ID) + '&k=' + encodeURIComponent(TOKEN));
+    } catch(e) { retry(); return; }
+    ws.onopen = function(){ wsTries = 0; wsState(); clearInterval(pollTimer); pollTimer = null; };
+    ws.onmessage = function(ev){
+      var m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+      if (m.type !== 'note') return;
+      if (typeof m.trashed === 'boolean') setReadOnly(m.trashed);
+      if (m.title) document.getElementById('ttl').textContent = m.title;
+      incoming(m.content);
+    };
+    ws.onclose = function(ev){
+      // 4001 = 电脑上主动点了「停止分享」。这一条要和"笔记本合盖了"区分开：
+      // 后者过会儿还能连回来，前者永远回不来了，不该让人对着"正在重试"干等
+      if (ev && ev.code === 4001){
+        kill('分享已停止', '电脑上已经停止分享这条备忘录。<br>想继续的话，请在电脑上重新生成二维码。');
+        return;
+      }
+      wsState(); retry();
+    };
+    ws.onerror = function(){ try { ws.close(); } catch(e){} };
+  }
+  function retry(){
+    if (dead) return;
+    clearTimeout(wsTimer);
+    wsTries++;
+    // WebSocket 连不上时退回轮询，至少还能看到电脑那边的更新
+    if (!pollTimer) pollTimer = setInterval(poll, 5000);
+    wsTimer = setTimeout(connect, Math.min(15000, 1000 * wsTries));
+  }
+  function poll(){
+    if (dead) return;
+    fetch(API, { cache: 'no-store' }).then(function(r){
+      if (r.status === 404) { kill('链接已失效', '电脑上已经停止分享这条备忘录。<br>请重新扫一次二维码。'); return null; }
+      return r.ok ? r.json() : null;
+    }).then(function(d){ if (d) { setReadOnly(d.trashed); incoming(d.content); } }).catch(function(){});
+  }
+
+  // 收到电脑端的版本：正在打字就先存着，别把人家写到一半的句子冲掉
+  function incoming(html){
+    if (html == null) return;
+    var next = norm(html);
+    if (next === ed.innerHTML) return;                                       // 就是我自己刚发上去那份
+    if (Date.now() - lastTypeAt < 1500) { pendingRemote = next; settle(); return; }
+    if (ed.innerHTML !== saved) { pendingRemote = next; settle(); return; }  // 本机还有没发出去的改动
+    applyRemote(next);
+  }
+  function settle(){
+    clearTimeout(settle._t);
+    settle._t = setTimeout(function(){
+      if (!pendingRemote) return;
+      if (Date.now() - lastTypeAt < 1500) { settle(); return; }
+      var html = pendingRemote; pendingRemote = null;
+      // 本机还有没存上去的改动 → 丢掉电脑那份，让我这份存上去（时间新的赢，和桌面端一个规矩）
+      if (ed.innerHTML !== saved) { scheduleSave(); return; }
+      applyRemote(html);
+    }, 1200);
+  }
+
+  // ---------- 交互 ----------
+  ed.addEventListener('input', function(){ lastTypeAt = Date.now(); scheduleSave(); });
+
+  // 点清单前面的圆圈打勾（只认左边那一小块，免得想选字反而勾上了）
+  ed.addEventListener('click', function(e){
+    var li = e.target.closest ? e.target.closest('li') : null;
+    if (li && li.parentElement && li.parentElement.classList.contains('checklist')){
+      if (e.clientX - li.getBoundingClientRect().left < 36){
+        if (readOnly) return;
+        e.preventDefault();
+        li.classList.toggle('checked');
+        lastTypeAt = Date.now();
+        scheduleSave();
+        return;
+      }
+    }
+    if (e.target.tagName === 'IMG'){
+      e.preventDefault();
+      document.getElementById('lbimg').src = e.target.currentSrc || e.target.src;
+      document.getElementById('lb').classList.add('on');
+    }
+  });
+  document.getElementById('lb').addEventListener('click', function(){
+    this.classList.remove('on');
+    document.getElementById('lbimg').src = '';
+  });
+
+  // 键盘弹出时露出「完成」，方便收起来
+  var doneBtn = document.getElementById('doneBtn');
+  ed.addEventListener('focus', function(){ doneBtn.hidden = false; });
+  ed.addEventListener('blur', function(){ doneBtn.hidden = true; save(); });
+  doneBtn.addEventListener('click', function(){ ed.blur(); });
+
+  // ---------- 插入图片 ----------
+  var fileInput = document.getElementById('file');
+  document.getElementById('imgBtn').addEventListener('click', function(){
+    if (readOnly || dead) return;
+    fileInput.click();
+  });
+  fileInput.addEventListener('change', function(){
+    var files = Array.prototype.slice.call(fileInput.files || []);
+    fileInput.value = '';
+    (function next(){
+      var f = files.shift();
+      if (!f) { lastTypeAt = Date.now(); scheduleSave(); return; }
+      if (!/^image\//.test(f.type)) { next(); return; }
+      shrink(f).then(function(url){
+        ed.focus();
+        // 手机拍的照片动辄十几 MB，必须先缩，否则传不动也存不下
+        if (!document.execCommand('insertHTML', false, '<img src="' + url + '"><p><br></p>')){
+          ed.insertAdjacentHTML('beforeend', '<img src="' + url + '"><p><br></p>');
+        }
+        next();
+      }).catch(next);
+    })();
+  });
+
+  var IMG_CAP = 2000, IMG_Q = 0.85;
+  function shrink(file){
+    return new Promise(function(resolve, reject){
+      var fr = new FileReader();
+      fr.onerror = reject;
+      fr.onload = function(){
+        var src = fr.result;
+        var img = new Image();
+        img.onerror = function(){ resolve(src); };
+        img.onload = function(){
+          try{
+            var scale = Math.min(1, IMG_CAP / Math.max(img.width, img.height));
+            var isPng = /^data:image\/png/.test(src);
+            if (scale === 1 && src.length < 900000) { resolve(src); return; }   // 本来就不大，原样用
+            var c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.width * scale));
+            c.height = Math.max(1, Math.round(img.height * scale));
+            var g = c.getContext('2d');
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(img, 0, 0, c.width, c.height);
+            var out = c.toDataURL(isPng ? 'image/png' : 'image/jpeg', IMG_Q);
+            if (isPng && out.length > 1500000) out = c.toDataURL('image/jpeg', IMG_Q);  // PNG 太大就换 JPEG
+            resolve(out.length < src.length ? out : src);
+          } catch(e){ resolve(src); }
+        };
+        img.src = src;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  // ---------- 起步 ----------
+  // 页面被切走再切回来（手机上很常见）时，补拉一次，别停在旧内容上
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) { save(); return; }
+    if (!dead && (!ws || ws.readyState !== 1)) poll();
+  });
+  window.addEventListener('pagehide', save);
+
+  setPill('', '连接中…');
+  load().then(function(){ if (!dead) connect(); }).catch(function(){
+    setPill('down', '打不开');
+    kill('打不开这条备忘录', '电脑上的「轻记」可能已经关掉或退出了。<br>确认电脑开着、没有休眠，再刷新这个页面。');
+  });
+})();
+</script>
+</body>
+</html>
