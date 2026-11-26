@@ -1675,7 +1675,14 @@
     });
 
     // 拖动分隔线调整列表宽度（编辑区自动填充剩余空间）
-    const LIST_MIN = 240, LIST_MAX = 640;
+    const LIST_MIN = 240;
+    // 上限跟着窗口走，和样式里的 min(var(--list-w), 38vw/46vw) 对齐。
+    // 不对齐的话：窗口窄时 CSS 已经把列表卡住了，鼠标却还能往右拖，手感像卡死，
+    // 而且存下来的宽度在换大窗口时会突然跳一下。
+    const listMax = () => {
+      const ratio = appEl.classList.contains('sidebar-collapsed') ? 0.46 : 0.38;
+      return Math.max(LIST_MIN, Math.min(640, Math.round(window.innerWidth * ratio)));
+    };
     let resizing = false;
     listResizer.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -1686,7 +1693,7 @@
       if (!resizing) return;
       const left = listPaneEl.getBoundingClientRect().left;
       let w = Math.round(e.clientX - left);
-      w = Math.max(LIST_MIN, Math.min(LIST_MAX, w));
+      w = Math.max(LIST_MIN, Math.min(listMax(), w));
       appEl.style.setProperty('--list-w', w + 'px');
     });
     window.addEventListener('mouseup', () => {

@@ -66,6 +66,11 @@ body{
 #ed li{margin:.2em 0}
 #ed a{color:#2b8fff}
 #ed b,#ed strong{font-weight:700}
+/* 和桌面端同一套：<pre>/<code> 默认 white-space:pre 不换行，表格默认按内容撑宽，
+   手机屏幕更窄，不处理的话一行长代码直接就看不全了 */
+#ed pre,#ed code,#ed kbd,#ed samp{white-space:pre-wrap;overflow-wrap:anywhere}
+#ed table{table-layout:fixed;width:100%}
+#ed td,#ed th{overflow-wrap:anywhere}
 #ed img{max-width:100%;height:auto;border-radius:10px;margin:10px 0;display:block;background:rgba(127,127,127,.1)}
 /* 可勾选清单：圆圈区域做得比桌面端大一圈，手指点得准 */
 #ed ul.checklist{list-style:none;padding-left:0;margin:.3em 0}

@@ -79,14 +79,19 @@ body {
 
 .app {
   display: grid;
-  grid-template-columns: 216px var(--list-w, 300px) 1fr;
+  /* 列表栏用 min(拖出来的宽度, 窗口的一部分)：
+     以前这里是写死的 var(--list-w)，窗口一窄（或者之前把列表拖得很宽）就会把编辑区
+     那条 1fr 轨道挤到几乎 0 宽 —— 正文只剩一条缝，一行一个字，再长的行就被
+     .editor-pane 的 overflow:hidden 裁掉，看着就像"不换行、后面的看不见"。
+     minmax(0, 1fr) 则保证编辑区这条轨道可以收缩而不是把整个网格撑出窗口。 */
+  grid-template-columns: 216px min(var(--list-w, 300px), 38vw) minmax(0, 1fr);
   height: 100vh;
   width: 100vw;
   transition: grid-template-columns 0.22s ease;
 }
-/* 收起边栏：文件夹栏宽度归零，编辑区变宽 */
+/* 收起边栏：文件夹栏宽度归零，编辑区变宽（列表栏可以占多一点） */
 .app.sidebar-collapsed {
-  grid-template-columns: 0 var(--list-w, 300px) 1fr;
+  grid-template-columns: 0 min(var(--list-w, 300px), 46vw) minmax(0, 1fr);
 }
 .app.sidebar-collapsed .sidebar {
   opacity: 0;
@@ -549,7 +554,10 @@ body {
 .editor {
   width: 100%;
   max-width: none;   /* 文字铺满整个编辑区宽度，自动适配大小屏 */
-  padding: 28px 56px 120px;
+  /* 左右留白跟着编辑区宽度走。写死 56px 时，编辑区被挤到 200px 上下，
+     光留白就吃掉 112px，正文只剩几十像素。min() 让它在编辑区宽于 ~470px 时
+     保持原来的 56px（常规窗口下观感不变），再窄就自动收。 */
+  padding: 28px min(56px, 12%) 120px;
   outline: none;
   font-size: 15px;
   line-height: 1.65;
@@ -596,6 +604,23 @@ body {
 }
 .editor img:hover { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .editor b, .editor strong { font-weight: 700; }
+
+/* ---- 一行再长也必须换行，绝不横着跑出屏幕 ----
+   word-wrap:break-word（在 .editor 上）能管住超长单词、URL、文件路径这些，
+   但管不了两种东西：
+   1) <pre> / <code> 块：浏览器默认 white-space:pre，语义上就是"原样不换行"。
+      从 VS Code、GitHub、终端复制过来的代码会带上 <pre>，粘贴清洗只去 style/class、
+      留着标签本身，于是一行长代码就直接顶出编辑区了。
+   2) 表格：默认 table-layout:auto 会按内容撑宽，列一多就超出。
+   笔记不是代码编辑器，这里一律按"看得见"优先，让它们折行。 */
+.editor pre, .editor code, .editor kbd, .editor samp {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.editor table { table-layout: fixed; width: 100%; }
+.editor td, .editor th { overflow-wrap: anywhere; }
+/* flex 子项默认 min-width:auto，会被超长内容从内部撑开而不是换行 */
+.editor { min-width: 0; }
 
 /* 可勾选清单 */
 .editor ul.checklist {
