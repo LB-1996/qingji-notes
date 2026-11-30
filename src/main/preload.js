@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('notesAPI', {
   },
   // 菜单栏动作（新建、搜索、切换主题等）转发给界面
   onMenuAction: (callback) => {
-    const channels = ['menu:new-note', 'menu:new-folder', 'menu:search', 'menu:toggle-theme'];
+    const channels = ['menu:new-note', 'menu:new-folder', 'menu:search', 'menu:find', 'menu:toggle-theme'];
     channels.forEach((ch) => ipcRenderer.on(ch, () => callback(ch)));
   },
   // 测试用：通过环境变量自动开启同步（QINGJI_SYNC=JSON）

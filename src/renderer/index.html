@@ -116,6 +116,33 @@
         </div>
       </div>
 
+      <!-- 标题：和正文分开的独立输入区（存盘时仍是 content 的第一行，见 app.js 的 splitContent）-->
+      <div class="note-title" id="noteTitle" contenteditable="true" spellcheck="false"
+           data-placeholder="标题"></div>
+
+      <!-- 查找 / 替换（Ctrl/Cmd+F）：只作用于正文，不碰标题 -->
+      <div class="find-bar" id="findBar" hidden>
+        <div class="find-row">
+          <input type="text" id="findInput" class="find-input" placeholder="查找" spellcheck="false" autocomplete="off" />
+          <span class="find-count" id="findCount">0/0</span>
+          <button class="find-btn" id="findCase" title="区分大小写">Aa</button>
+          <button class="find-btn" id="findPrev" title="上一个（Shift+Enter）">
+            <svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="find-btn" id="findNext" title="下一个（Enter）">
+            <svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="find-btn" id="findClose" title="关闭（Esc）">
+            <svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="find-row">
+          <input type="text" id="replaceInput" class="find-input" placeholder="替换为" spellcheck="false" autocomplete="off" />
+          <button class="find-act" id="replaceOne">替换</button>
+          <button class="find-act" id="replaceAll">全部替换</button>
+        </div>
+      </div>
+
       <div class="editor-scroll" id="editorScroll">
         <div class="editor" id="editor" contenteditable="true" spellcheck="true"></div>
       </div>

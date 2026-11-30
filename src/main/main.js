@@ -227,8 +227,15 @@ function buildMenu() {
         },
         { type: 'separator' },
         {
-          label: '查找',
+          // Ctrl/Cmd+F 按记事本的习惯用作「在当前这条里查找」；
+          // 原来的「搜全部备忘录」挪到 Shift+F
+          label: '在备忘录中查找 / 替换',
           accelerator: 'CmdOrCtrl+F',
+          click: () => send('menu:find')
+        },
+        {
+          label: '搜索全部备忘录',
+          accelerator: 'CmdOrCtrl+Shift+F',
           click: () => send('menu:search')
         },
         { type: 'separator' },

@@ -75,6 +75,8 @@
   const shareModal = $('shareModal');
   const shareBtn = $('shareBtn');
   const editorScrollEl = $('editorScroll');
+  const titleEl = $('noteTitle');
+  const findBar = $('findBar');
 
   // ---------- 工具函数 ----------
   const now = () => Date.now();
@@ -128,10 +130,66 @@
     if (!preview && node.querySelector('img')) preview = '图片';
     return { title, preview };
   }
+  // ---------- 标题与正文 ----------
+  // 界面上标题和正文是两个框，但存盘时仍然是一整段 content，约定：
+  //   「第一个顶层文本块 = 标题，其余 = 正文」。
+  // 这么定是为了零迁移：53 条老笔记的第一行本来就是标题，打开就落在标题框里；
+  // 旧版本的轻记（比如还没更新的那台 Windows）拿到同样的 content 也照常显示，不会错乱。
+  const TITLE_BLOCK = /^(DIV|P|H[1-6])$/;
+
+  // 从一个已解析的容器里「摘掉」标题块并返回它的文字（会就地修改 root，剩下的就是正文）
+  function takeTitleBlock(root) {
+    while (root.firstChild && root.firstChild.nodeType === 3 && !root.firstChild.nodeValue.trim()) root.firstChild.remove();
+    const first = root.firstChild;
+    if (!first) return '';
+    // 裸文本开头的老数据：取到第一个块级元素之前的部分
+    if (first.nodeType === 3) {
+      let text = '';
+      while (root.firstChild) {
+        const n = root.firstChild;
+        if (n.nodeType === 1 && (TITLE_BLOCK.test(n.nodeName) || BLOCK_TAGS.test(n.nodeName))) break;
+        if (n.nodeName === 'IMG' || (n.nodeType === 1 && n.querySelector && n.querySelector('img'))) break;
+        text += n.textContent || '';
+        n.remove();
+      }
+      return text;
+    }
+    if (first.nodeType !== 1 || !TITLE_BLOCK.test(first.nodeName)) return '';  // 开头是列表/图片 → 当作没有标题
+    if (first.querySelector('img')) return '';                                 // 第一块里就带图 → 整块留给正文
+    const t = first.textContent || '';
+    first.remove();
+    return t;
+  }
+
+  function splitContent(html) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html || '';
+    const title = takeTitleBlock(tmp);
+    return { title: title.replace(/\u00a0/g, ' '), body: tmp.innerHTML };
+  }
+
+  // 标题只存纯文本：它在界面上本来就是单独一行的大字，不需要富文本
+  function joinContent(title, bodyHtml) {
+    const t = String(title == null ? '' : title).replace(/\r?\n/g, ' ').trim();
+    return '<div>' + (t ? escapeHtml(t) : '<br>') + '</div>' + (bodyHtml || '');
+  }
+
   function deriveMeta(note) {
     const tmp = document.createElement('div');
-    tmp.innerHTML = note.content || '';
-    return deriveMetaFromNode(tmp);
+    tmp.innerHTML = (note && note.content) || '';
+    const title = takeTitleBlock(tmp).trim();
+    const m = deriveMetaFromNode(tmp);
+    // 没写标题 → 拿正文开头顶上（列表里照旧有个像样的标题，和以前的观感一致）
+    if (!title) return m;
+    return { title, preview: [m.title, m.preview].filter(Boolean).join('  ') };
+  }
+
+  // 正在编辑的那条：直接读实时 DOM，省掉把几 MB 的 content 重新解析一遍
+  function liveMeta() {
+    const bm = deriveMetaFromNode(Editor.el);
+    const t = (titleEl.textContent || '').trim();
+    if (!t) return bm;
+    return { title: t, preview: [bm.title, bm.preview].filter(Boolean).join('  ') };
   }
 
   function notesInFolder(folderId) {
@@ -162,7 +220,7 @@
     if (!editorDirty) return;
     editorDirty = false;
     const note = editorNoteId && findNoteRaw(editorNoteId);
-    if (note && !note.trashed && !note.deleted) note.content = Editor.getHTML();
+    if (note && !note.trashed && !note.deleted) note.content = joinContent(titleEl.textContent, Editor.getHTML());
   }
 
   // 整份数据十几 MB 时一次落盘要上百毫秒，打字期间每 400ms 来一发会明显卡。
@@ -208,7 +266,9 @@
   }
 
   // 正在这台电脑上敲字？（窗口在后台时 activeElement 仍是编辑器，所以必须一起看 hasFocus + 最近击键）
-  function editorFocused() { return document.hasFocus() && document.activeElement === Editor.el; }
+  function editorFocused() {
+    return document.hasFocus() && (document.activeElement === Editor.el || document.activeElement === titleEl);
+  }
   function isTyping() { return editorFocused() && (now() - lastTypeAt) < 1500; }
 
   // 两个版本是"各自独立改出来的"（而不是一个从另一个改出来的）
@@ -470,6 +530,10 @@
     applyIncoming({ notes: [incoming], from: '手机' });
     pendingSync.add(p.noteId);   // 再转发给其它电脑
     scheduleSave();
+  }
+
+  function syncTitlePlaceholder() {
+    titleEl.classList.toggle('is-empty', !(titleEl.textContent || '').trim());
   }
 
   function updateShareBtn() {
@@ -930,16 +994,24 @@
     if (!note) {
       editorPaneEl.classList.remove('has-note');
       Editor.setHTML('');
+      titleEl.textContent = '';
+      syncTitlePlaceholder();
+      Find.close();
       editorNoteId = null; editorDirty = false;
       return;
     }
     editorPaneEl.classList.add('has-note');
-    Editor.setHTML(note.content || '');
+    const parts = splitContent(note.content || '');
+    titleEl.textContent = parts.title;
+    syncTitlePlaceholder();
+    Editor.setHTML(parts.body);
     editorNoteId = note.id; editorDirty = false;
     Editor.el.setAttribute('data-placeholder', '开始记录…');
 
     const isTrash = !!note.trashed;
     Editor.el.contentEditable = isTrash ? 'false' : 'true';
+    titleEl.contentEditable = isTrash ? 'false' : 'true';
+    Find.refresh();          // 换了内容，匹配位置得重算
     toolbar.querySelectorAll('.tb-btn').forEach((b) => {
       // 删除、立即同步、拉取始终可用（同步按钮任何时候都能点，包括在回收站里）
       if (b.dataset.cmd === 'delete' || b.dataset.cmd === 'sync-now' || b.dataset.cmd === 'pull-now') b.disabled = false;
@@ -1015,7 +1087,7 @@
     const item = noteListEl.querySelector(`.note-item[data-id="${id}"]`);
     if (!note || !item) return;
     // 正在编辑的这条直接读编辑器的实时 DOM，省掉重新解析 content
-    const m = (id === editorNoteId) ? deriveMetaFromNode(Editor.el) : deriveMeta(note);
+    const m = (id === editorNoteId) ? liveMeta() : deriveMeta(note);
     const t = item.querySelector('.ni-title span:last-child');
     const sn = item.querySelector('.ni-snippet');
     const dt = item.querySelector('.ni-date');
@@ -1762,6 +1834,51 @@
       });
     });
 
+    // ---- 标题框 ----
+    Find.wire();
+    const focusBodyStart = () => {
+      Editor.el.focus();
+      const r = document.createRange();
+      r.setStart(Editor.el, 0); r.collapse(true);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    };
+    const focusTitleEnd = () => {
+      titleEl.focus();
+      const r = document.createRange();
+      r.selectNodeContents(titleEl); r.collapse(false);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    };
+    titleEl.addEventListener('input', () => { syncTitlePlaceholder(); onEditorChange(); });
+    titleEl.addEventListener('blur', syncTitlePlaceholder);
+    titleEl.addEventListener('keydown', (e) => {
+      // 标题就一行，回车/向下/Tab 都是「去写正文」
+      if (e.key === 'Enter' || e.key === 'Tab' || (e.key === 'ArrowDown' && !e.shiftKey)) {
+        e.preventDefault(); focusBodyStart();
+      }
+    });
+    // 标题只收纯文本：从网页上复制一段过来不该把一堆标签塞进标题
+    titleEl.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const t = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      document.execCommand('insertText', false, t.replace(/\r?\n/g, ' ').trim());
+    });
+    // 正文最开头按退格 / 向上 → 回到标题（只移光标，不删东西）
+    const caretAtBodyStart = () => {
+      const sel = window.getSelection();
+      if (!sel || !sel.isCollapsed || !sel.rangeCount || !sel.anchorNode) return false;
+      if (!Editor.el.contains(sel.anchorNode)) return false;
+      const r = document.createRange();
+      r.selectNodeContents(Editor.el);
+      try { r.setEnd(sel.anchorNode, sel.anchorOffset); } catch (_) { return false; }
+      return r.toString().length === 0;
+    };
+    Editor.el.addEventListener('keydown', (e) => {
+      if ((e.key === 'Backspace' || e.key === 'ArrowUp') && caretAtBodyStart()) {
+        if (titleEl.contentEditable === 'false') return;
+        e.preventDefault(); focusTitleEnd();
+      }
+    });
+
     // 粘贴：图片 → 插入；富文本 → 清理内联样式后插入（避免把标题字号等带进来）
     Editor.el.addEventListener('paste', async (e) => {
       const cd = e.clipboardData;
@@ -1909,7 +2026,7 @@
         if (e.key === '-' || e.key === '_') { e.preventDefault(); lbZoomAt(cx, cy, 1 / 1.25); return; }
         if (e.key === '0') { e.preventDefault(); lbReset(); return; }
       }
-      if (e.key === 'Escape') { hideContextMenu(); hidePopover(); if (!syncModal.hidden) closeSyncModal(); if (!shareModal.hidden) closeShareModal(); if (lb && !lb.hidden) closeLightbox(); }
+      if (e.key === 'Escape') { hideContextMenu(); hidePopover(); if (!syncModal.hidden) closeSyncModal(); if (!shareModal.hidden) closeShareModal(); if (lb && !lb.hidden) closeLightbox(); if (Find.isOpen()) { Find.close(); Editor.focus(); } }
       // Ctrl/Cmd + \ 收起/展开边栏（Electron 与浏览器都可用，无菜单冲突）
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggleSidebar(); }
     });
@@ -1920,7 +2037,9 @@
         const mod = e.metaKey || e.ctrlKey;
         if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newNote(); }
         else if (mod && e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newFolder(); }
-        else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); searchInput.focus(); searchInput.select(); }
+        // Ctrl/Cmd+F 按记事本的习惯用作「在当前这条里查找」，搜全部笔记挪到 Shift+F
+        else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); searchInput.focus(); searchInput.select(); }
+        else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); Find.open(); }
         else if (mod && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); toggleTheme(); }
       });
     } else if (window.notesAPI.onMenuAction) {
@@ -1928,6 +2047,7 @@
         if (ch === 'menu:new-note') newNote();
         else if (ch === 'menu:new-folder') newFolder();
         else if (ch === 'menu:search') { searchInput.focus(); searchInput.select(); }
+        else if (ch === 'menu:find') Find.open();
         else if (ch === 'menu:toggle-theme') toggleTheme();
       });
     }
@@ -2003,6 +2123,185 @@
     if (render) { renderFolders(); renderNoteList(); renderEditor(); }
     scheduleSave();
   }
+
+  // ---------- 查找 / 替换（Ctrl/Cmd+F，只作用于正文）----------
+  // 高亮走 CSS Custom Highlight API：它只是给 Range 上色，一个标签都不往正文里插。
+  // 换成插 <mark> 的话，note.content 会跟着脏掉，存盘、同步、冲突合并全要受牵连。
+  const Find = (() => {
+    const HL_ALL = 'qj-find', HL_CUR = 'qj-find-current';
+    const MAX_MATCHES = 5000;      // 封顶，免得在超大笔记里搜一个「的」把界面卡死
+    let matches = [], current = -1, caseSensitive = false, opened = false, runTimer = null;
+
+    const q = () => $('findInput'), rp = () => $('replaceInput');
+    const canHL = () => !!(window.CSS && CSS.highlights && window.Highlight);
+    const trashed = () => { const n = findNote(view.noteId); return !n || !!n.trashed; };
+
+    function clearPaint() { if (canHL()) { CSS.highlights.delete(HL_ALL); CSS.highlights.delete(HL_CUR); } }
+    function paint() {
+      if (!canHL()) return;
+      if (!matches.length) return clearPaint();
+      CSS.highlights.set(HL_ALL, new Highlight(...matches));
+      if (current >= 0 && matches[current]) CSS.highlights.set(HL_CUR, new Highlight(matches[current]));
+      else CSS.highlights.delete(HL_CUR);
+    }
+
+    // 把正文里所有文本节点拼成一整条字符串，同时记下每个节点在这条串里的起点，
+    // 这样跨越加粗/链接等标签的匹配也能还原成一个 Range
+    function buildIndex() {
+      const walker = document.createTreeWalker(Editor.el, NodeFilter.SHOW_TEXT, null);
+      let text = ''; const map = []; let n;
+      while ((n = walker.nextNode())) {
+        const v = n.nodeValue || '';
+        if (!v) continue;
+        map.push({ node: n, start: text.length });
+        text += v;
+      }
+      return { text, map };
+    }
+    function locate(map, pos) {
+      let lo = 0, hi = map.length - 1, ans = 0;
+      while (lo <= hi) { const mid = (lo + hi) >> 1; if (map[mid].start <= pos) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+      return map[ans];
+    }
+    function makeRange(map, start, end) {
+      const a = locate(map, start), b = locate(map, end - 1);
+      if (!a || !b) return null;
+      try {
+        const r = document.createRange();
+        r.setStart(a.node, start - a.start);
+        r.setEnd(b.node, end - b.start);
+        return r;
+      } catch (_) { return null; }
+    }
+
+    function run(keepCurrent) {
+      const needleRaw = q() ? q().value : '';
+      matches = [];
+      if (!opened || !needleRaw) { current = -1; clearPaint(); updateUI(); return; }
+      const idx = buildIndex();
+      if (!idx.map.length) { current = -1; clearPaint(); updateUI(); return; }
+      const hay = caseSensitive ? idx.text : idx.text.toLowerCase();
+      const needle = caseSensitive ? needleRaw : needleRaw.toLowerCase();
+      let i = 0;
+      while (matches.length < MAX_MATCHES) {
+        const at = hay.indexOf(needle, i);
+        if (at === -1) break;
+        const r = makeRange(idx.map, at, at + needle.length);
+        if (r) matches.push(r);
+        i = at + needle.length;
+      }
+      if (!matches.length) current = -1;
+      else if (!keepCurrent || current < 0 || current >= matches.length) current = 0;
+      paint(); updateUI();
+      if (!keepCurrent) reveal();
+    }
+
+    function reveal() {
+      const r = matches[current];
+      if (!r) return;
+      const rect = r.getBoundingClientRect();
+      if (!rect.width && !rect.height) return;
+      const box = editorScrollEl.getBoundingClientRect();
+      if (rect.top < box.top + 48 || rect.bottom > box.bottom - 48) {
+        editorScrollEl.scrollTop += rect.top - box.top - box.height / 3;
+      }
+    }
+    function go(d) {
+      if (!matches.length) return;
+      current = (current + d + matches.length) % matches.length;
+      paint(); reveal(); updateUI();
+    }
+
+    function updateUI() {
+      const c = $('findCount');
+      if (c) {
+        c.textContent = matches.length ? (current + 1) + '/' + matches.length +
+          (matches.length >= MAX_MATCHES ? '+' : '') : '0/0';
+        c.classList.toggle('none', !!(q() && q().value) && !matches.length);
+      }
+      const noHit = !matches.length;
+      $('findPrev').disabled = noHit;
+      $('findNext').disabled = noHit;
+      $('replaceOne').disabled = noHit || trashed();
+      $('replaceAll').disabled = noHit || trashed();
+    }
+
+    // 用 execCommand 而不是直接改 DOM：这样走的是浏览器自己的编辑管线，Cmd+Z 还能撤销
+    function applyReplace(range, to) {
+      Editor.el.focus();
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      if (to) document.execCommand('insertText', false, to);
+      else document.execCommand('delete');   // insertText 传空串在 Chromium 下是空操作，删不掉
+    }
+
+    function replaceCurrent() {
+      if (trashed() || current < 0 || !matches[current]) return;
+      const at = current;
+      applyReplace(matches[at], rp().value);
+      onEditorChange();
+      current = at;          // 这一处没了，原位自然就落到下一处
+      run(true);
+      reveal();
+      q().focus();
+    }
+
+    function replaceAll() {
+      if (trashed() || !matches.length) return;
+      const to = rp().value, n = matches.length;
+      // 倒着替换：先改后面的，前面那些 Range 的位置就不会被挪动
+      for (let i = n - 1; i >= 0; i--) applyReplace(matches[i], to);
+      onEditorChange();
+      current = -1;
+      run(false);
+      showToast('已替换 ' + n + ' 处');
+      q().focus();
+    }
+
+    function open() {
+      if (!findNote(view.noteId)) { showToast('请先选择一条备忘录'); return; }
+      opened = true;
+      findBar.hidden = false;
+      // 正文里选中了一小段 → 直接拿它当搜索词，和各类编辑器的习惯一致
+      const sel = String(window.getSelection() || '');
+      if (sel && sel.length <= 80 && sel.indexOf('\n') === -1 && Editor.el.contains(window.getSelection().anchorNode)) q().value = sel;
+      q().focus(); q().select();
+      run(false);
+    }
+    function close() {
+      opened = false;
+      findBar.hidden = true;
+      matches = []; current = -1;
+      clearPaint();
+    }
+    function refresh() { if (opened) run(true); }
+
+    function wire() {
+      q().addEventListener('input', () => { clearTimeout(runTimer); runTimer = setTimeout(() => run(false), 120); });
+      q().addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(); Editor.focus(); }
+      });
+      rp().addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); replaceCurrent(); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(); Editor.focus(); }
+      });
+      $('findNext').addEventListener('click', () => go(1));
+      $('findPrev').addEventListener('click', () => go(-1));
+      $('findClose').addEventListener('click', () => { close(); Editor.focus(); });
+      $('findCase').addEventListener('click', (e) => {
+        caseSensitive = !caseSensitive;
+        e.currentTarget.classList.toggle('active', caseSensitive);
+        run(false);
+      });
+      $('replaceOne').addEventListener('click', replaceCurrent);
+      $('replaceAll').addEventListener('click', replaceAll);
+      // 点面板上的按钮不该抢走正文里的选区
+      findBar.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+    }
+
+    return { wire, open, close, refresh, isOpen: () => opened };
+  })();
 
   // ---------- 启动 ----------
   async function init() {
