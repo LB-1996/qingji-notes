@@ -15,38 +15,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { WebSocketServer } = require('ws');
+const { lanAddresses } = require('./lan');
 
 const MAX_BODY = 64 * 1024 * 1024;   // 一条带图的笔记上限，超了直接拒收
 const IMAGE_KEEP = 40;               // 单条分享最多留多少张图的副本（见 _pruneImages）
 const PAGE_FILE = path.join(__dirname, 'share-page.html');
-
-// ---- 局域网地址：挑出手机真正连得上的那些 ----
-// 虚拟网卡（VPN / 虚拟机 / Docker）的地址往往是通的但手机根本到不了，所以要排到后面。
-const VIRTUAL_IF = /^(utun|tun|tap|ppp|ipsec|bridge|vmnet|vboxnet|veth|docker|awdl|llw)/i;
-function scoreAddress(ip, name) {
-  if (/^169\.254\./.test(ip)) return -10;             // 自分配地址，没有真正联网
-  let s = 0;
-  if (/^192\.168\./.test(ip)) s = 30;                 // 家用路由器最常见
-  else if (/^10\./.test(ip)) s = 20;
-  else if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) s = 20;
-  else s = 5;                                          // 公网地址：能用但多半不是你要的
-  if (VIRTUAL_IF.test(name)) s -= 25;
-  return s;
-}
-function lanAddresses() {
-  const out = [];
-  const ifaces = os.networkInterfaces();
-  Object.keys(ifaces).forEach((name) => {
-    (ifaces[name] || []).forEach((a) => {
-      const fam = a.family;
-      if (fam !== 'IPv4' && fam !== 4) return;
-      if (a.internal) return;
-      out.push({ name, address: a.address, score: scoreAddress(a.address, name) });
-    });
-  });
-  out.sort((a, b) => b.score - a.score);
-  return out.filter((a) => a.score > -10);
-}
 
 // 按设备 ID 推出一个固定端口：重启之后地址不变，之前扫过的页面刷新一下还能用。
 // 和 sync.js 用的是不同的散列，正常不会撞上；真撞上了 _listen 会自动退回随机端口。
@@ -437,4 +410,4 @@ function denyPage() {
 
 module.exports = new ShareService();
 module.exports.ShareService = ShareService;
-module.exports._internals = { externalize, internalize, lanAddresses, stablePort, scoreAddress };
+module.exports._internals = { externalize, internalize, lanAddresses, stablePort };

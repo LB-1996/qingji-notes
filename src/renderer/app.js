@@ -448,8 +448,22 @@
       else box.innerHTML = '已开启 · 正在局域网内查找其它设备……' + portHint(st);
     }
   }
+  // 本机在局域网里的地址。以前这里只显示端口，IP 得用户自己想办法去查（系统设置里翻半天），
+  // 而「手动添加设备」恰恰要对方填完整的 IP:端口 —— 所以直接把能用的都列出来。
   function portHint(st) {
-    return st.port ? '<div class="sync-tip" style="margin-top:6px">本机端口 ' + st.port + '（手动配对时对方填「你的IP:' + st.port + '」）</div>' : '';
+    if (!st.port) return '';
+    const list = st.addresses || [];
+    if (!list.length) {
+      return '<div class="sync-tip" style="margin-top:8px">本机端口 ' + st.port +
+        ' · 没找到局域网地址，确认一下 WiFi / 网线连着没</div>';
+    }
+    const rows = list.map((a) =>
+      '<div class="sync-addr"><code>' + escapeHtml(a.address) + ':' + st.port + '</code>' +
+      '<span class="sync-addr-if">' + escapeHtml(a.name) + '</span></div>').join('');
+    const tip = list.length > 1
+      ? '本机地址（别的设备「手动添加设备」时填这个；有多块网卡，一般第一个才是对的）'
+      : '本机地址（别的设备「手动添加设备」时填这个）';
+    return '<div class="sync-addr-box"><div class="sync-tip">' + tip + '</div>' + rows + '</div>';
   }
 
   function openSyncModal() {

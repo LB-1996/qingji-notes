@@ -1123,3 +1123,20 @@ body {
 ::highlight(qj-find-current) { background-color: #ff9500; color: #fff; }
 .find-btn:disabled { opacity: 0.3; cursor: default; }
 .find-btn:disabled:hover { background: transparent; color: var(--text-secondary); }
+
+/* 局域网同步里显示的本机地址 */
+.sync-addr-box { margin-top: 8px; }
+.sync-addr { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; }
+.sync-addr code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  /* body 上是 user-select:none，这里必须放开 —— 否则地址看得见却选不中、复制不走 */
+  user-select: text;
+  -webkit-user-select: text;
+}
+.sync-addr-if { font-size: 11.5px; color: var(--text-tertiary); }

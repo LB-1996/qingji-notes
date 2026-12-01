@@ -6,6 +6,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 const { Bonjour } = require('bonjour-service');
+const { lanAddresses } = require('./lan');
 
 const SERVICE_TYPE = 'qingjisync';
 const MAX_PAYLOAD = 128 * 1024 * 1024; // 128MB，容纳带图片的笔记
@@ -291,6 +292,8 @@ class SyncService extends EventEmitter {
     return {
       enabled: this.enabled,
       port: this.port,
+      // 本机在局域网里的地址，纯粹给界面显示用（手动添加设备时对方要填这个）
+      addresses: this.enabled ? lanAddresses().map((a) => ({ name: a.name, address: a.address })) : [],
       deviceId: this.deviceId,
       deviceName: this.deviceName,
       peers: Array.from(this.peers.entries()).map(([id, p]) => ({ id, name: p.name })),
